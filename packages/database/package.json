@@ -10,12 +10,14 @@
     "test:watch": "vitest",
     "exportData": "tsx prisma/extractInfo.ts",
     "find-resident": "tsx prisma/findResident.ts",
-    "db": "npm run db:deleteDatabase && npm run db:prepDatabase && npm run db:loadData",
+    "db": "npm run db:deleteDatabase && npm run db:prepDatabase && npm run db:loadData && npm run db:buildSearchIndex",
+    "db:buildSearchIndex": "tsx prisma/buildSearchIndex.ts",
     "db:loadData": "tsx prisma/loadData.ts",
     "db:prepDatabase": "npx prisma db push",
     "db:deleteDatabase": "npx rimraf ./prisma/dev.db"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "@types/express": "^5.0.6",
     "@types/node": "^25.0.3",
     "prisma": "^6.19.2",
@@ -26,6 +28,7 @@
   "dependencies": {
     "@graphql-tools/schema": "^10.0.31",
     "@prisma/client": "^6.19.2",
+    "better-sqlite3": "^12.8.0",
     "express": "^5.2.1",
     "express-graphql": "^0.12.0",
     "graphql": "^16.13.1"
