@@ -14,7 +14,7 @@
     "db:buildSearchIndex": "tsx prisma/buildSearchIndex.ts",
     "db:loadData": "tsx prisma/loadData.ts",
     "db:prepDatabase": "npx prisma db push",
-    "db:deleteDatabase": "npx rimraf ./prisma/dev.db"
+    "db:deleteDatabase": "npx rimraf ./prisma/prisma/dev.db"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
