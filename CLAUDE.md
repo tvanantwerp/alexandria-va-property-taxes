@@ -74,6 +74,12 @@ npm run exportData
 npm run dev
 ```
 
+**Resident search UI**:
+
+The `yarn db` pipeline includes a step (`db:buildSearchIndex`) that builds a `name_fts` FTS5 search index after loading data. A web UI for searching residents is available at `http://localhost:3000/index-search.html` once `yarn serve` is running. Type a name to browse grouped, ranked results and see matched parcels highlighted on the Alexandria map. Pass `?debug=1` to reveal raw scores.
+
+The search pipeline modules live in `packages/database/prisma/` (`normalize.ts`, `group.ts`, `score.ts`) and are consumed by `packages/mapping/src/search/`. Scoring weights are in `packages/database/prisma/score.ts` (`WEIGHTS` constant).
+
 ### Linting and Formatting
 
 ```bash
@@ -127,10 +133,6 @@ Data model:
 - Reads `data/properties.json`
 - Creates Property records with nested assessments and sales
 - Uses `connectOrCreate` for StudyGroup and PropertyType relations
-
-**Querying** (`prisma/findResident.ts`):
-- Command-line tool to search properties by owner name
-- Falls back to searching Sale records if no direct owner match
 
 The database uses SQLite (`prisma/dev.db`) for simplicity and portability.
 
