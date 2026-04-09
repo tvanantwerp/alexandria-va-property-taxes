@@ -16,7 +16,10 @@
       "Bash(yarn enrich-geojson:*)",
       "Bash(yarn generate-tiles-enriched:*)",
       "Bash(yarn convert-pmtiles-enriched:*)",
-      "Bash(ls:*)"
+      "Bash(ls:*)",
+      "Bash(yarn workspace:*)",
+      "Bash(git add:*)",
+      "Bash(git commit -m ':*)"
     ]
   }
 }
