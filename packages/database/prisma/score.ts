@@ -5,8 +5,11 @@ export const WEIGHTS = {
   exactTokenMatch: 2.0,
   propertyCount: 0.5,
   currentOwner: 1.0,
+  currentOwnerPropBonus: 1.0,
+  granteePropBonus: 0.3,
   entityPenalty: 0.3,
   ambiguityPenalty: 0.2,
+  confidenceGapThreshold: 1.0,
 };
 
 export type ScoredProperty = {
@@ -47,8 +50,8 @@ function allTokensExact(person: PersonHit, queryTokens: string[]): boolean {
 
 function propScore(roles: Set<Role>, bestBm25: number): number {
   let s = WEIGHTS.bm25 * -bestBm25;
-  if (roles.has('owner')) s += 1.0;
-  if (roles.has('grantee')) s += 0.3;
+  if (roles.has('owner')) s += WEIGHTS.currentOwnerPropBonus;
+  if (roles.has('grantee')) s += WEIGHTS.granteePropBonus;
   return s;
 }
 
@@ -58,7 +61,7 @@ export function scorePersons(
 ): ScoredPerson[] {
   const ambiguity = Math.log(Math.max(persons.length, 1));
 
-  const scored: ScoredPerson[] = persons.map(p => {
+  const scored: Array<ScoredPerson & { _exact: boolean }> = persons.map(p => {
     const scoredProperties: ScoredProperty[] = [...p.properties.entries()]
       .map(([propertyId, agg]) => ({
         propertyId,
@@ -84,10 +87,11 @@ export function scorePersons(
       displayNames: p.displayNames,
       isEntity: p.isEntity,
       score,
-      confidence: 'low', // filled in below
+      confidence: 'low' as Confidence, // filled in below
       propertyCount,
       scoredProperties,
       rowCount: p.rowCount,
+      _exact: exact,
     };
   });
 
@@ -102,25 +106,14 @@ export function scorePersons(
   const gap = topScore - runnerUp;
 
   for (const person of scored) {
-    const exact = allTokensExact(
-      {
-        ...person,
-        properties: new Map(),
-        bestBm25: 0,
-        rowCount: 0,
-      } as unknown as PersonHit,
-      queryTokens,
-    );
-    if (!exact) {
+    if (!person._exact) {
       person.confidence = 'low';
-    } else if (person === scored[0] && gap >= 1.0) {
-      person.confidence = 'high';
-    } else if (person === scored[0] && scored.length === 1) {
+    } else if (person === scored[0] && (scored.length === 1 || gap >= WEIGHTS.confidenceGapThreshold)) {
       person.confidence = 'high';
     } else {
       person.confidence = 'medium';
     }
   }
 
-  return scored;
+  return scored.map(({ _exact: _, ...rest }) => rest);
 }
