@@ -2,6 +2,7 @@ import { createServer } from 'http';
 import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join, extname } from 'path';
+import { search, getPropertyDetail } from './search';
 
 const PORT = 3000;
 const PUBLIC_DIR = join(__dirname, '../public');
@@ -35,6 +36,44 @@ const server = createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
+    return;
+  }
+
+  // --- API routes ---
+  const url = new URL(req.url || '/', `http://${req.headers.host}`);
+
+  if (url.pathname === '/api/search') {
+    const q = url.searchParams.get('q') ?? '';
+    const limitRaw = url.searchParams.get('limit');
+    const limit = limitRaw ? Math.min(parseInt(limitRaw, 10) || 50, 200) : 50;
+    try {
+      const response = search(q, limit);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(response));
+    } catch (err) {
+      console.error('search error', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'search index unavailable' }));
+    }
+    return;
+  }
+
+  const propertyMatch = url.pathname.match(/^\/api\/property\/([\w-]+)$/);
+  if (propertyMatch) {
+    try {
+      const detail = getPropertyDetail(propertyMatch[1]);
+      if (!detail) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'not found' }));
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(detail));
+    } catch (err) {
+      console.error('property detail error', err);
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'property detail unavailable' }));
+    }
     return;
   }
 
