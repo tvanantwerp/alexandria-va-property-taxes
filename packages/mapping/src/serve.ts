@@ -149,6 +149,7 @@ const server = createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`Development server running at http://localhost:${PORT}`);
   console.log('\nAvailable viewers:');
+  console.log(`  http://localhost:${PORT}/index-search.html  (resident search)`);
   console.log(`  http://localhost:${PORT}/index-assessments.html`);
   console.log(`  http://localhost:${PORT}/index-pmtiles.html`);
   console.log(`  http://localhost:${PORT}/index.html`);

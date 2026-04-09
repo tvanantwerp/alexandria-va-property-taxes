@@ -133,7 +133,7 @@
 
         const allAccounts = [];
         for (const p of lastPersons)
-          for (const pr of p.properties) allAccounts.push(pr.account);
+          for (const pr of p.properties) allAccounts.push(String(pr.account));
         setMatchFilter(allAccounts);
         setSelectedFilter([]);
 
@@ -141,18 +141,26 @@
           const el = document.createElement('div');
           el.className = 'person';
           el.dataset.key = person.personKey;
-          const debug = DEBUG
-            ? ` <span class="debug">${person.score.toFixed(2)}</span>`
-            : '';
-          el.innerHTML = `
-            <div class="person-name">
-              <span>${person.displayNames[0]}${
-                person.isEntity ? ' 🏢' : ''
-              }${debug}</span>
-              <span class="badge ${person.confidence}">${person.confidence.toUpperCase()}</span>
-            </div>
-            <div class="prop-count">${person.propertyCount} propert${person.propertyCount === 1 ? 'y' : 'ies'}</div>
-          `;
+          const nameRow = document.createElement('div');
+          nameRow.className = 'person-name';
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = person.displayNames[0] + (person.isEntity ? ' 🏢' : '');
+          if (DEBUG) {
+            const dbg = document.createElement('span');
+            dbg.className = 'debug';
+            dbg.textContent = ` ${person.score.toFixed(2)}`;
+            nameSpan.appendChild(dbg);
+          }
+          const badge = document.createElement('span');
+          badge.className = `badge ${person.confidence}`;
+          badge.textContent = person.confidence.toUpperCase();
+          nameRow.appendChild(nameSpan);
+          nameRow.appendChild(badge);
+          const propCount = document.createElement('div');
+          propCount.className = 'prop-count';
+          propCount.textContent = `${person.propertyCount} propert${person.propertyCount === 1 ? 'y' : 'ies'}`;
+          el.appendChild(nameRow);
+          el.appendChild(propCount);
           el.addEventListener('click', () => selectPerson(person.personKey));
           results.appendChild(el);
         }
@@ -162,8 +170,33 @@
         selectedKey = key;
         const person = lastPersons.find(p => p.personKey === key);
         if (!person) return;
-        const accounts = person.properties.map(p => p.account);
+        const accounts = person.properties.map(p => String(p.account));
         setSelectedFilter(accounts);
+
+        // Fit viewport to matched parcels if map has loaded the source
+        map.once('idle', () => {
+          const features = map.querySourceFeatures('parcels', {
+            sourceLayer: 'parcels',
+            filter: ['in', ['get', 'ACCOUNTNO'], ['literal', accounts]],
+          });
+          if (features.length > 0) {
+            let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+            for (const f of features) {
+              const coords = f.geometry.type === 'Polygon'
+                ? f.geometry.coordinates[0]
+                : f.geometry.coordinates.flat();
+              for (const [lng, lat] of coords) {
+                if (lng < minLng) minLng = lng;
+                if (lng > maxLng) maxLng = lng;
+                if (lat < minLat) minLat = lat;
+                if (lat > maxLat) maxLat = lat;
+              }
+            }
+            if (isFinite(minLng)) {
+              map.fitBounds([[minLng, minLat], [maxLng, maxLat]], { padding: 80, maxZoom: 17 });
+            }
+          }
+        });
 
         // Expand card inline.
         document.querySelectorAll('.person').forEach(el => {
@@ -183,6 +216,30 @@
               ? ` — $${prop.currentAssessment.total.toLocaleString()}`
               : '';
             row.textContent = `${prop.address} [${prop.roles.join(',')}]${amt}`;
+            row.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const acct = String(prop.account);
+              const features = map.querySourceFeatures('parcels', {
+                sourceLayer: 'parcels',
+                filter: ['==', ['get', 'ACCOUNTNO'], acct],
+              });
+              if (features.length > 0) {
+                const f = features[0];
+                const coords = f.geometry.type === 'Polygon'
+                  ? f.geometry.coordinates[0]
+                  : f.geometry.coordinates.flat();
+                let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+                for (const [lng, lat] of coords) {
+                  if (lng < minLng) minLng = lng;
+                  if (lng > maxLng) maxLng = lng;
+                  if (lat < minLat) minLat = lat;
+                  if (lat > maxLat) maxLat = lat;
+                }
+                if (isFinite(minLng)) {
+                  map.fitBounds([[minLng, minLat], [maxLng, maxLat]], { padding: 60, maxZoom: 19 });
+                }
+              }
+            });
             list.appendChild(row);
           }
           el.insertAdjacentElement('afterend', list);
