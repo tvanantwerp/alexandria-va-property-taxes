@@ -79,6 +79,34 @@ function validateCachedPage(doc: Document): boolean {
   return true;
 }
 
+const httpClient = axios.create({
+  httpAgent: new http.Agent({ keepAlive: true }),
+  httpsAgent: new https.Agent({ keepAlive: true }),
+  timeout: 30_000,
+});
+
+/**
+ * Fetches a page, retrying with increasing delays when a request fails.
+ * @throws The last request error if every attempt fails, so that the account is
+ * reported as an error instead of being mistaken for an empty page
+ */
+async function fetchWithRetry(URI: string, maxAttempts = 4): Promise<string> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const { data } = await httpClient.get<string>(URI);
+      await sleep(300);
+      return data;
+    } catch (error) {
+      if (attempt >= maxAttempts) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(
+        `Attempt ${attempt.toString()} failed for ${URI}: ${message}. Retrying...`,
+      );
+      await sleep(2_000 * 2 ** (attempt - 1));
+    }
+  }
+}
+
 export async function fetchPageData(URI: string, ignoreCache = false) {
   console.log(`Getting data for ${URI}...`);
   const cachePath = path.resolve(
@@ -106,22 +134,10 @@ export async function fetchPageData(URI: string, ignoreCache = false) {
   {
     count++;
     console.log(`Fetch ${count.toString()}: I fetched ${URI} fresh`);
-    const HTMLData = await axios
-      .get<string>(URI, {
-        httpAgent: new http.Agent({ keepAlive: true }),
-        httpsAgent: new https.Agent({ keepAlive: true }),
-      })
-      .then(async res => {
-        await sleep(300);
-        return res.data;
-      })
-      .catch((err: unknown) => {
-        console.error(err);
-        return undefined;
-      });
+    const HTMLData = await fetchWithRetry(URI);
 
     // Always save to cache (overwrites invalid cached data)
-    if (!ignoreCache && typeof HTMLData === 'string') {
+    if (!ignoreCache) {
       writeFileSync(cachePath, HTMLData, { encoding: 'utf8' });
     }
 
