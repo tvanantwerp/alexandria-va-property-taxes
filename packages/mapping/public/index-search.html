@@ -1,0 +1,277 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Alexandria Resident Search</title>
+    <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no" />
+    <link href="https://unpkg.com/maplibre-gl@4.0.0/dist/maplibre-gl.css" rel="stylesheet" />
+    <script src="https://unpkg.com/maplibre-gl@4.0.0/dist/maplibre-gl.js"></script>
+    <script src="https://unpkg.com/pmtiles@3.0.7/dist/pmtiles.js"></script>
+    <style>
+      body { margin: 0; padding: 0; font-family: sans-serif; }
+      #app { display: flex; flex-direction: column; height: 100vh; }
+      #topbar { padding: 10px; border-bottom: 1px solid #ddd; display: flex; gap: 8px; align-items: center; }
+      #topbar input { flex: 1; padding: 8px; font-size: 16px; }
+      #main { flex: 1; display: flex; min-height: 0; }
+      #results { width: 420px; overflow-y: auto; border-right: 1px solid #ddd; }
+      #map { flex: 1; }
+      .person { padding: 10px; border-bottom: 1px solid #eee; cursor: pointer; }
+      .person:hover { background: #f5f5f5; }
+      .person.selected { background: #e8f0fe; }
+      .person-name { font-weight: 600; display: flex; justify-content: space-between; }
+      .badge { font-size: 10px; padding: 2px 6px; border-radius: 10px; color: white; }
+      .badge.high { background: #2e7d32; }
+      .badge.medium { background: #ef6c00; }
+      .badge.low { background: #757575; }
+      .prop-count { font-size: 12px; color: #666; margin-top: 2px; }
+      .prop { font-size: 12px; padding: 6px 10px 6px 24px; cursor: pointer; }
+      .prop:hover { background: #eef; }
+      .debug { font-family: monospace; font-size: 10px; color: #999; }
+      #warning { padding: 8px 10px; color: #666; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <div id="topbar">
+        <input id="q" type="text" placeholder="Search by owner name, e.g. Smith John" autofocus />
+        <button id="clear">Clear</button>
+      </div>
+      <div id="warning"></div>
+      <div id="main">
+        <div id="results"></div>
+        <div id="map"></div>
+      </div>
+    </div>
+
+    <script>
+      const DEBUG = new URLSearchParams(location.search).has('debug');
+      const protocol = new pmtiles.Protocol();
+      maplibregl.addProtocol('pmtiles', protocol.tile);
+
+      const ALEXANDRIA_CENTER = [-77.0469, 38.8048];
+      const map = new maplibregl.Map({
+        container: 'map',
+        style: {
+          version: 8,
+          sources: {
+            osm: {
+              type: 'raster',
+              tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+              tileSize: 256,
+              attribution: '&copy; OpenStreetMap Contributors',
+              maxzoom: 19,
+            },
+            parcels: {
+              type: 'vector',
+              url: 'pmtiles://http://localhost:3000/alexandria-parcels-enriched.pmtiles',
+            },
+          },
+          layers: [
+            { id: 'osm', type: 'raster', source: 'osm' },
+            {
+              id: 'parcels-fill',
+              type: 'fill',
+              source: 'parcels',
+              'source-layer': 'parcels',
+              paint: { 'fill-color': '#cccccc', 'fill-opacity': 0.25 },
+            },
+            {
+              id: 'parcels-outline',
+              type: 'line',
+              source: 'parcels',
+              'source-layer': 'parcels',
+              paint: { 'line-color': '#888', 'line-width': 0.3 },
+            },
+            {
+              id: 'search-matches-fill',
+              type: 'fill',
+              source: 'parcels',
+              'source-layer': 'parcels',
+              filter: ['in', ['get', 'ACCOUNTNO'], ['literal', []]],
+              paint: { 'fill-color': '#1976d2', 'fill-opacity': 0.7 },
+            },
+            {
+              id: 'search-selected-outline',
+              type: 'line',
+              source: 'parcels',
+              'source-layer': 'parcels',
+              filter: ['in', ['get', 'ACCOUNTNO'], ['literal', []]],
+              paint: { 'line-color': '#0d47a1', 'line-width': 2 },
+            },
+          ],
+        },
+        center: ALEXANDRIA_CENTER,
+        zoom: 11,
+      });
+      map.addControl(new maplibregl.NavigationControl());
+
+      function setMatchFilter(accountNumbers) {
+        map.setFilter('search-matches-fill', [
+          'in',
+          ['get', 'ACCOUNTNO'],
+          ['literal', accountNumbers],
+        ]);
+      }
+      function setSelectedFilter(accountNumbers) {
+        map.setFilter('search-selected-outline', [
+          'in',
+          ['get', 'ACCOUNTNO'],
+          ['literal', accountNumbers],
+        ]);
+      }
+
+      let lastPersons = [];
+      let selectedKey = null;
+
+      function render(data) {
+        const warn = document.getElementById('warning');
+        warn.textContent = data.warning || '';
+
+        const results = document.getElementById('results');
+        results.innerHTML = '';
+        lastPersons = data.persons || [];
+
+        const allAccounts = [];
+        for (const p of lastPersons)
+          for (const pr of p.properties) allAccounts.push(String(pr.account));
+        setMatchFilter(allAccounts);
+        setSelectedFilter([]);
+
+        for (const person of lastPersons) {
+          const el = document.createElement('div');
+          el.className = 'person';
+          el.dataset.key = person.personKey;
+          const nameRow = document.createElement('div');
+          nameRow.className = 'person-name';
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = person.displayNames[0] + (person.isEntity ? ' 🏢' : '');
+          if (DEBUG) {
+            const dbg = document.createElement('span');
+            dbg.className = 'debug';
+            dbg.textContent = ` ${person.score.toFixed(2)}`;
+            nameSpan.appendChild(dbg);
+          }
+          const badge = document.createElement('span');
+          badge.className = `badge ${person.confidence}`;
+          badge.textContent = person.confidence.toUpperCase();
+          nameRow.appendChild(nameSpan);
+          nameRow.appendChild(badge);
+          const propCount = document.createElement('div');
+          propCount.className = 'prop-count';
+          propCount.textContent = `${person.propertyCount} propert${person.propertyCount === 1 ? 'y' : 'ies'}`;
+          el.appendChild(nameRow);
+          el.appendChild(propCount);
+          el.addEventListener('click', () => selectPerson(person.personKey));
+          results.appendChild(el);
+        }
+      }
+
+      function selectPerson(key) {
+        selectedKey = key;
+        const person = lastPersons.find(p => p.personKey === key);
+        if (!person) return;
+        const accounts = person.properties.map(p => String(p.account));
+        setSelectedFilter(accounts);
+
+        // Fit viewport to matched parcels if map has loaded the source
+        map.once('idle', () => {
+          const features = map.querySourceFeatures('parcels', {
+            sourceLayer: 'parcels',
+            filter: ['in', ['get', 'ACCOUNTNO'], ['literal', accounts]],
+          });
+          if (features.length > 0) {
+            let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+            for (const f of features) {
+              const coords = f.geometry.type === 'Polygon'
+                ? f.geometry.coordinates[0]
+                : f.geometry.coordinates.flat();
+              for (const [lng, lat] of coords) {
+                if (lng < minLng) minLng = lng;
+                if (lng > maxLng) maxLng = lng;
+                if (lat < minLat) minLat = lat;
+                if (lat > maxLat) maxLat = lat;
+              }
+            }
+            if (isFinite(minLng)) {
+              map.fitBounds([[minLng, minLat], [maxLng, maxLat]], { padding: 80, maxZoom: 17 });
+            }
+          }
+        });
+
+        // Expand card inline.
+        document.querySelectorAll('.person').forEach(el => {
+          el.classList.toggle('selected', el.dataset.key === key);
+          // Remove previous expansion
+          const next = el.nextElementSibling;
+          if (next && next.classList.contains('person-props')) next.remove();
+        });
+        const el = document.querySelector(`.person[data-key="${key}"]`);
+        if (el) {
+          const list = document.createElement('div');
+          list.className = 'person-props';
+          for (const prop of person.properties) {
+            const row = document.createElement('div');
+            row.className = 'prop';
+            const amt = prop.currentAssessment
+              ? ` — $${prop.currentAssessment.total.toLocaleString()}`
+              : '';
+            row.textContent = `${prop.address} [${prop.roles.join(',')}]${amt}`;
+            row.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const acct = String(prop.account);
+              const features = map.querySourceFeatures('parcels', {
+                sourceLayer: 'parcels',
+                filter: ['==', ['get', 'ACCOUNTNO'], acct],
+              });
+              if (features.length > 0) {
+                const f = features[0];
+                const coords = f.geometry.type === 'Polygon'
+                  ? f.geometry.coordinates[0]
+                  : f.geometry.coordinates.flat();
+                let minLng = Infinity, maxLng = -Infinity, minLat = Infinity, maxLat = -Infinity;
+                for (const [lng, lat] of coords) {
+                  if (lng < minLng) minLng = lng;
+                  if (lng > maxLng) maxLng = lng;
+                  if (lat < minLat) minLat = lat;
+                  if (lat > maxLat) maxLat = lat;
+                }
+                if (isFinite(minLng)) {
+                  map.fitBounds([[minLng, minLat], [maxLng, maxLat]], { padding: 60, maxZoom: 19 });
+                }
+              }
+            });
+            list.appendChild(row);
+          }
+          el.insertAdjacentElement('afterend', list);
+        }
+      }
+
+      let pending;
+      function runSearch(q) {
+        clearTimeout(pending);
+        pending = setTimeout(() => {
+          fetch(`/api/search?q=${encodeURIComponent(q)}&limit=50`)
+            .then(r => r.json())
+            .then(render)
+            .catch(e => {
+              document.getElementById('warning').textContent = 'search failed';
+              console.error(e);
+            });
+        }, 150);
+      }
+
+      document.getElementById('q').addEventListener('input', e => {
+        const v = e.target.value.trim();
+        if (v.length === 0) {
+          render({ persons: [], warning: '' });
+        } else {
+          runSearch(v);
+        }
+      });
+      document.getElementById('clear').addEventListener('click', () => {
+        document.getElementById('q').value = '';
+        render({ persons: [], warning: '' });
+      });
+    </script>
+  </body>
+</html>
